@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a101b">
+  <title>InfraWatchdog — Monitor de Infraestructura en Tiempo Real</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div class="identity">
+        <span class="mark" aria-hidden="true">⌁</span>
+        <h1>InfraWatchdog<span>Monitor de Infraestructura en Tiempo Real</span></h1>
+      </div>
+      <div class="controls">
+        <span id="connection" class="connection" role="status">Conectando con la API…</span>
+        <button id="refresh" type="button" disabled><span aria-hidden="true">↻</span> Actualizar</button>
+      </div>
+    </header>
+    <p id="sync" class="sync">Actualización automática cada 5 s</p>
+
+    <section aria-label="Resumen de infraestructura">
+      <dl class="summary">
+        <div class="kpi"><dt>Total de nodos</dt><dd id="total">—</dd></div>
+        <div class="kpi good"><dt>Nodos ONLINE</dt><dd id="online">—</dd></div>
+        <div class="kpi bad"><dt>Nodos OFFLINE</dt><dd id="offline">—</dd></div>
+        <div class="kpi warn"><dt>Incidentes activos</dt><dd id="active">—</dd><small>Entre los últimos 50 incidentes</small></div>
+      </dl>
+    </section>
+
+    <section class="section" aria-labelledby="nodes-title">
+      <h2 id="nodes-title">Nodos monitoreados</h2>
+      <p class="empty" id="nodes-message">Cargando nodos…</p>
+      <div class="nodes" id="nodes"></div>
+    </section>
+
+    <section class="section" aria-labelledby="incidents-title">
+      <h2 id="incidents-title">Historial de incidentes</h2>
+      <div class="table-panel" tabindex="0" role="region" aria-labelledby="incidents-title">
+        <table>
+          <thead><tr>
+            <th scope="col">Severidad</th><th scope="col">Nodo</th><th scope="col">Métrica</th>
+            <th scope="col">Mensaje</th><th scope="col">Estado</th><th scope="col">Fecha y hora</th>
+          </tr></thead>
+          <tbody id="incidents"><tr><td colspan="6" class="empty">Cargando incidentes…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
