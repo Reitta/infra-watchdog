@@ -1,0 +1,8 @@
+server_url: "http://127.0.0.1:8000/api/v1/metrics"
+api_key: "dev-secret-key"
+interval_seconds: 10
+ping_host: "8.8.8.8"
+auto_heal: true
+watched_services:
+  Windows: ["Spooler", "W32Time"]
+  Linux: ["ssh", "cron"]
