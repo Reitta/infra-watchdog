@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: watchdog
+      POSTGRES_USER: watchdog
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-watchdog-local}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "watchdog", "-d", "watchdog"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://watchdog:${POSTGRES_PASSWORD:-watchdog-local}@db:5432/watchdog
+      API_KEY: ${API_KEY:-dev-secret-key}
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
+      CPU_THRESHOLD: "${CPU_THRESHOLD:-85.0}"
+      RAM_THRESHOLD: "${RAM_THRESHOLD:-85.0}"
+      DISK_THRESHOLD: "${DISK_THRESHOLD:-90.0}"
+      LATENCY_THRESHOLD: "${LATENCY_THRESHOLD:-150.0}"
+      ALERT_COOLDOWN_MINUTES: "${ALERT_COOLDOWN_MINUTES:-15}"
+    ports:
+      - "127.0.0.1:8000:8000"
+
+volumes:
+  postgres_data:
