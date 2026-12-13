@@ -1,5 +1,7 @@
 # InfraWatchdog
 
+![Dashboard de InfraWatchdog](docs/dashboard.png)
+
 InfraWatchdog centraliza el monitoreo de equipos Windows y Linux. Recibe métricas de cada nodo, detecta degradaciones y caídas de servicios, registra incidentes y avisa por Telegram. El dashboard permite consultar el estado de la flota y el historial reciente de incidentes desde un solo lugar.
 
 ## Arquitectura
