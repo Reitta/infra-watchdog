@@ -1,5 +1,7 @@
+import asyncio
+import logging
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from os import getenv
 from secrets import compare_digest
 from typing import Annotated
@@ -7,17 +9,22 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Security, status
 from fastapi.security import APIKeyHeader
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
-from .database import Base, engine, get_db
+from .database import Base, SessionLocal, engine, get_db
+from .evaluator import NODE_OFFLINE, evaluate_metric, open_incident
 from .models import Incident, Metric, Node
+from .notifier import send_telegram_alert
 from .schemas import IncidentOut, MetricCreate, MetricOut, NodeStatusOut
 
 API_KEY = getenv("API_KEY", "dev-secret-key")
+HEARTBEAT_INTERVAL_SECONDS = 30
+HEARTBEAT_TIMEOUT_SECONDS = 45
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 DatabaseSession = Annotated[Session, Depends(get_db)]
+logger = logging.getLogger(__name__)
 
 
 def require_api_key(api_key: Annotated[str | None, Security(api_key_header)]) -> None:
@@ -25,10 +32,51 @@ def require_api_key(api_key: Annotated[str | None, Security(api_key_header)]) ->
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key")
 
 
+def check_heartbeats() -> None:
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=HEARTBEAT_TIMEOUT_SECONDS)
+    stale = (Node.status == "ONLINE", Node.last_seen < cutoff)
+    alerts = []
+    with SessionLocal.begin() as db:
+        candidates = select(Node.id, Node.hostname).where(*stale).order_by(Node.id)
+        nodes = db.execute(candidates).all()
+        for node_id, hostname in nodes:
+            # Recheck the deadline in case a metric arrived after the SELECT.
+            result = db.execute(
+                update(Node).where(Node.id == node_id, *stale).values(status="OFFLINE")
+            )
+            if result.rowcount != 1:
+                continue
+            message = f"{hostname} · {NODE_OFFLINE} · sin métricas en {HEARTBEAT_TIMEOUT_SECONDS} s"
+            alert = open_incident(db, node_id, NODE_OFFLINE, message, now)
+            if alert is not None:
+                alerts.append(alert)
+
+    for alert in alerts:
+        send_telegram_alert(alert)
+
+
+async def monitor_heartbeats(stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=HEARTBEAT_INTERVAL_SECONDS)
+        except TimeoutError:
+            try:
+                await asyncio.to_thread(check_heartbeats)
+            except Exception:
+                logger.exception("Error al comprobar el heartbeat de los nodos.")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
-    yield
+    stop = asyncio.Event()
+    heartbeat_task = asyncio.create_task(monitor_heartbeats(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await heartbeat_task
 
 
 app = FastAPI(title="Infra Watchdog", lifespan=lifespan)
@@ -55,10 +103,17 @@ def create_metric(payload: MetricCreate, db: DatabaseSession) -> MetricOut:
             if node is None:
                 raise
 
-    node.ip_address = payload.ip_address
-    node.os_info = payload.os_info
-    node.status = "ONLINE"
-    node.last_seen = datetime.now(timezone.utc)
+    # Always write the status in case the heartbeat changed it after the SELECT.
+    db.execute(
+        update(Node)
+        .where(Node.id == node.id)
+        .values(
+            ip_address=payload.ip_address,
+            os_info=payload.os_info,
+            status="ONLINE",
+            last_seen=datetime.now(timezone.utc),
+        )
+    )
 
     metric = Metric(
         node_id=node.id,
@@ -71,7 +126,10 @@ def create_metric(payload: MetricCreate, db: DatabaseSession) -> MetricOut:
     db.add(metric)
     db.flush()
     result = MetricOut.model_validate(metric)
+    alerts = evaluate_metric(db, node, metric)
     db.commit()
+    for alert in alerts:
+        send_telegram_alert(alert)
     return result
 
 
